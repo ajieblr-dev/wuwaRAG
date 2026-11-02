@@ -1,22 +1,22 @@
 model_list:
-  # Primary Model: Google Gemini 3.8 Flash (High availability, fast reasoning)
+  # Primary Model: Google Gemini 3.5 Flash Lite (Fast reasoning, highly available)
   - model_name: wuwa-lore-model
     litellm_params:
-      model: gemini/gemini-3.8-flash
+      model: gemini/gemini-3.5-flash-lite
       api_key: os.environ/GEMINI_API_KEY
       rpm: 60
 
-  # Secondary Gemini model fallback: Gemini 3.5 Flash
+  # Secondary Gemini model fallback: Gemini 3.6 Flash
   - model_name: wuwa-lore-gemini-pro
     litellm_params:
-      model: gemini/gemini-3.5-flash
+      model: gemini/gemini-3.6-flash
       api_key: os.environ/GEMINI_API_KEY
       rpm: 60
 
-  # Tertiary Gemini fallback: Gemini 3.1 Flash Lite
+  # Tertiary Gemini fallback: Gemini Flash Lite Latest
   - model_name: wuwa-lore-gemini-lite
     litellm_params:
-      model: gemini/gemini-3.1-flash-lite
+      model: gemini/gemini-flash-lite-latest
       api_key: os.environ/GEMINI_API_KEY
       rpm: 60
 
@@ -30,7 +30,7 @@ model_list:
   # Direct alias mappings for individual testing
   - model_name: gemini-flash
     litellm_params:
-      model: gemini/gemini-3.8-flash
+      model: gemini/gemini-3.5-flash-lite
       api_key: os.environ/GEMINI_API_KEY
 
   - model_name: groq-llama

@@ -36,3 +36,7 @@ recap/
 data/*.db
 data/*.db-wal
 data/*.db-shm
+
+# GitNexus knowledge graph index
+.gitnexus/
+

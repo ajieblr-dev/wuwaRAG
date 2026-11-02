@@ -714,9 +714,9 @@
       if (speakersEl) speakersEl.textContent = String(speakerSet.size);
 
       if (modelEl) {
-        const raw = meta.model || "gemini-3.1-flash-lite";
-        if (raw.includes("3.1") || raw.includes("lite") || raw.includes("wuwa-lore")) {
-          modelEl.textContent = "Gemini 3.1 Flash Lite";
+        const raw = meta.model || "gemini-3.5-flash-lite";
+        if (raw.includes("3.5") || raw.includes("lite") || raw.includes("wuwa-lore")) {
+          modelEl.textContent = "Gemini 3.5 Flash Lite";
         } else {
           modelEl.textContent = raw.replace("gemini/", "").replace("gemini-", "Gemini ");
         }
@@ -1620,11 +1620,11 @@
     const el = document.createElement("div");
     el.className = "ra-assistant-turn";
 
-    let modelName = "gemini-3.1-flash-lite";
+    let modelName = "gemini-3.5-flash-lite";
     if (meta && meta.model) {
       modelName = meta.model.replace("gemini/", "");
       if (modelName === "wuwa-lore-model") {
-        modelName = "gemini-3.1-flash-lite";
+        modelName = "gemini-3.5-flash-lite";
       }
     }
     const latency = (meta && meta.latencyMs) ? `${meta.latencyMs.toLocaleString()} ms` : "";
