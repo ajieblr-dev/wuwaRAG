@@ -469,8 +469,7 @@ All test suites verify:
 ├── deploy/
 │   ├── docker-compose.yml   # Multi-service stack (qdrant, litellm, api)
 │   └── litellm_config.yaml  # Multi-tier routing (Gemini + Groq fallback)
-├── web/                     # Classic & Admin Console views
-├── web_redesign/            # Reskinned cyberpunk web interface
+├── web_redesign/            # Unified web interface and Admin Console views
 ├── scripts/
 │   └── smoke-web.sh         # Frontend validation script
 ├── Dockerfile               # Production multi-stage Docker build

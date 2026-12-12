@@ -1,1 +1,513 @@
-../web/admin-logs.html
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Admin · Logs · Resonance Archive</title>
+<link rel="stylesheet" href="/admin-styles.css" />
+<style>
+  /* ─── Modern Log Table & Card Container ─── */
+  .table-card {
+    background: var(--bg-1);
+    border: 1px solid var(--rule);
+    border-radius: var(--r-card, 12px);
+    box-shadow: var(--shadow-pop, 0 1px 3px rgba(0, 0, 0, 0.06));
+    overflow: hidden;
+  }
+  .table-wrap {
+    overflow-x: auto;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    scrollbar-width: thin;
+    scrollbar-color: var(--rule) transparent;
+  }
+  .table-wrap::-webkit-scrollbar {
+    height: 6px;
+  }
+  .table-wrap::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .table-wrap::-webkit-scrollbar-thumb {
+    background: var(--rule);
+    border-radius: 3px;
+  }
+
+  /* ─── Table Structure ─── */
+  table.data.log-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+    min-width: 680px;
+    table-layout: auto;
+  }
+  table.data.log-table thead {
+    background: var(--bg-2);
+  }
+  table.data.log-table thead th {
+    padding: 11px 14px;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    color: var(--text-3);
+    font-weight: 600;
+    border-bottom: 1px solid var(--rule);
+    vertical-align: middle;
+    white-space: nowrap;
+    text-align: left;
+  }
+  table.data.log-table thead th.num {
+    text-align: right;
+  }
+  table.data.log-table thead th:first-child {
+    padding-left: 18px;
+  }
+  table.data.log-table thead th:last-child {
+    padding-right: 18px;
+  }
+
+  /* ─── Sortable Column Headers ─── */
+  .sortbtn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-transform: inherit;
+    letter-spacing: inherit;
+    cursor: pointer;
+    padding: 2px 6px;
+    border-radius: var(--radius-xs, 4px);
+    transition: color 0.15s ease, background-color 0.15s ease;
+  }
+  .sortbtn:hover {
+    color: var(--text-1);
+    background: color-mix(in oklch, var(--text-1) 8%, transparent);
+  }
+  .sortbtn.active {
+    color: var(--accent);
+    font-weight: 700;
+  }
+  .sort-indicator {
+    display: inline-block;
+    font-size: 9px;
+    line-height: 1;
+    opacity: 0.35;
+    transition: opacity 0.15s ease, color 0.15s ease;
+  }
+  .sortbtn.active .sort-indicator {
+    opacity: 1;
+    color: var(--accent);
+  }
+
+  /* ─── Rows & Cells ─── */
+  table.data.log-table tbody tr.log-row {
+    display: table-row !important;
+    border-bottom: 1px solid var(--rule);
+    cursor: pointer;
+    transition: background-color 0.15s ease;
+  }
+  table.data.log-table tbody tr.log-row:last-child {
+    border-bottom: 0;
+  }
+  table.data.log-table tbody tr.log-row td {
+    padding: 10px 14px;
+    vertical-align: middle;
+    border-bottom: inherit;
+  }
+  table.data.log-table tbody tr.log-row td:first-child {
+    padding-left: 18px;
+  }
+  table.data.log-table tbody tr.log-row td:last-child {
+    padding-right: 18px;
+  }
+  table.data.log-table tbody tr.log-row:hover {
+    background-color: color-mix(in oklch, var(--accent) 7%, transparent) !important;
+  }
+  table.data.log-table tbody tr.log-row.selected {
+    background-color: color-mix(in oklch, var(--accent) 14%, transparent) !important;
+  }
+  table.data.log-table tbody tr.log-row.selected td:first-child {
+    box-shadow: inset 4px 0 0 var(--accent);
+  }
+
+  /* ─── HTTP Method Badges ─── */
+  .method-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: .06em;
+    padding: 2px 7px;
+    border-radius: 3px;
+    text-transform: uppercase;
+    line-height: 1.25;
+    min-width: 44px;
+  }
+  .method-get {
+    background: color-mix(in oklch, var(--success) 14%, transparent);
+    color: var(--success);
+    border: 1px solid color-mix(in oklch, var(--success) 32%, transparent);
+  }
+  .method-post {
+    background: var(--gold-subtle);
+    color: var(--gold);
+    border: 1px solid color-mix(in oklch, var(--gold) 35%, transparent);
+  }
+  .method-put {
+    background: color-mix(in oklch, var(--info) 14%, transparent);
+    color: var(--info);
+    border: 1px solid color-mix(in oklch, var(--info) 32%, transparent);
+  }
+  .method-delete {
+    background: color-mix(in oklch, var(--danger) 14%, transparent);
+    color: var(--danger);
+    border: 1px solid color-mix(in oklch, var(--danger) 32%, transparent);
+  }
+  .method-patch, .method-other {
+    background: var(--bg-2);
+    color: var(--text-2);
+    border: 1px solid var(--border);
+  }
+
+  /* ─── Path Cell & Truncation ─── */
+  .log-path-cell {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    max-width: 420px;
+  }
+  .log-path-text {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--text-1);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* ─── Latency Formatting ─── */
+  .latency-val {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  .latency-val.warn {
+    color: var(--warning);
+    font-weight: 600;
+  }
+  .latency-unit {
+    font-size: 10px;
+    color: var(--text-3);
+    margin-left: 1px;
+  }
+
+  /* ─── Empty State ─── */
+  .log-empty-state {
+    text-align: center;
+    padding: 44px 20px !important;
+  }
+  .empty-state-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+  }
+  .empty-state-wrap svg {
+    color: var(--text-3);
+    opacity: 0.6;
+  }
+  .empty-state-wrap p {
+    margin: 0;
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--text-2);
+  }
+</style>
+</head>
+<body>
+<main id="content">
+  <div class="wrap page">
+    <div class="page-head" data-od-id="logs-head">
+      <p class="crumb"><a href="index.html">Resonance Archive</a> / admin / logs</p>
+      <h1>Request Log</h1>
+      <p>Every request this browser made to the API, kept in <span class="mono">sessionStorage</span> for this tab. The client distinguishes network, HTTP, timeout, and aborted failures because the API does not report them itself.</p>
+    </div>
+    <nav id="admin-nav" class="subnav" aria-label="Admin sections"></nav>
+
+    <!-- KPI Summary Cards -->
+    <section class="kpi-grid" style="margin-bottom:18px">
+      <div class="kpi"><div class="k-top"><span class="k-label">Total Requests</span></div><div class="k-val num" id="k-log-total">0</div><div class="k-sub">this session</div></div>
+      <div class="kpi"><div class="k-top"><span class="k-label">Error Rate</span></div><div class="k-val num" id="k-log-errors">0</div><div class="k-sub" id="k-log-errors-sub">0% errors</div></div>
+      <div class="kpi"><div class="k-top"><span class="k-label">Avg Latency</span></div><div class="k-val num" id="k-log-avg-ms">0 ms</div><div class="k-sub">end-to-end roundtrip</div></div>
+      <div class="kpi"><div class="k-top"><span class="k-label">Tokens Tracked</span></div><div class="k-val num" id="k-log-tokens">0</div><div class="k-sub">from chat completions</div></div>
+    </section>
+
+    <div class="row-between wrapflex" style="margin-bottom:12px;gap:12px">
+      <div class="row gap-2 wrapflex">
+        <input class="input" id="lg-filter" type="search" placeholder="Filter path or note…" style="width:220px" aria-label="Filter log" />
+        <select class="select" id="lg-class" style="width:170px" aria-label="Filter by error class">
+          <option value="">All classes</option>
+          <option value="ok">Success</option>
+          <option value="network">Network</option>
+          <option value="http">HTTP error</option>
+          <option value="aborted">Aborted</option>
+          <option value="auth">401 / 403</option>
+        </select>
+      </div>
+      <div class="row gap-2">
+        <button class="btn btn-secondary btn-sm" id="lg-json" type="button">Export JSON</button>
+        <button class="btn btn-secondary btn-sm" id="lg-csv" type="button">Export CSV</button>
+        <button class="btn btn-danger btn-sm" id="lg-clear" type="button">Clear</button>
+      </div>
+    </div>
+
+    <!-- Log Table Card -->
+    <div class="table-card">
+      <div class="table-wrap">
+        <table class="data log-table">
+          <thead>
+            <tr>
+              <th style="width:115px"><button class="sortbtn" data-sort="ts" type="button">Time <span class="sort-indicator"></span></button></th>
+              <th style="width:75px">Method</th>
+              <th>Path</th>
+              <th class="num" style="width:90px"><button class="sortbtn" data-sort="status" type="button">Status <span class="sort-indicator"></span></button></th>
+              <th class="num" style="width:105px"><button class="sortbtn" data-sort="ms" type="button">Latency <span class="sort-indicator"></span></button></th>
+              <th class="num" style="width:95px"><button class="sortbtn" data-sort="tokens" type="button">Tokens <span class="sort-indicator"></span></button></th>
+              <th style="width:95px">Class</th>
+            </tr>
+          </thead>
+          <tbody id="lg-body"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="row-between wrapflex tiny dim" style="margin-top:10px;padding:0 4px">
+      <span id="lg-count"></span>
+      <span>Click any request row to inspect full headers, payload, and timing</span>
+    </div>
+
+    <!-- Request Inspector Drawer -->
+    <section class="panel" id="req-inspector" style="margin-top:20px" hidden>
+      <div class="panel-head">
+        <div class="row gap-2">
+          <h3>Request Details</h3>
+          <span class="mono tiny dim" id="ins-id"></span>
+        </div>
+        <button class="btn btn-ghost btn-sm" id="close-ins" type="button">Close ✕</button>
+      </div>
+      <div class="panel-body stack gap-3">
+        <div class="row-between wrapflex tiny dim mono" style="padding-bottom:6px;border-bottom:1px solid var(--rule)">
+          <span id="ins-timestamp"></span>
+          <span id="ins-status-badge"></span>
+        </div>
+        <div class="row gap-2" style="align-items:center">
+          <div id="ins-method-path" style="display:flex;align-items:center;gap:8px"></div>
+        </div>
+        <div class="json"><pre id="ins-json"></pre></div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<script src="/admin-app.js"></script>
+<script>
+(function () {
+  OD.mount("admin-logs");
+  OD.token = OD.SS.get("od-token") || "";
+
+  var sortKey = "ts", sortDir = -1;
+  var selectedReqId = null;
+
+  function cls(r) { if (r.err === "auth") return "auth"; if (r.err) return r.err; return "ok"; }
+  function label(c) {
+    return { ok: '<span class="pill ok">ok</span>', network: '<span class="pill danger">network</span>', http: '<span class="pill danger">http</span>', aborted: '<span class="pill warn">aborted</span>', auth: '<span class="pill warn">401/403</span>' }[c];
+  }
+  function status(r) {
+    if (r.status == null) return '<span class="dim">—</span>';
+    var k = r.status >= 400 ? "danger" : r.status >= 300 ? "warn" : "ok";
+    return '<span class="pill ' + k + '">' + r.status + '</span>';
+  }
+
+  function methodBadge(m) {
+    var method = (m || "GET").toUpperCase();
+    var c = "method-other";
+    if (method === "GET") c = "method-get";
+    else if (method === "POST") c = "method-post";
+    else if (method === "PUT") c = "method-put";
+    else if (method === "DELETE") c = "method-delete";
+    else if (method === "PATCH") c = "method-patch";
+    return '<span class="method-badge ' + c + '">' + method + '</span>';
+  }
+
+  function formatLatency(ms) {
+    if (ms == null) return '<span class="dim">—</span>';
+    var cls = ms > 1500 ? "warn" : "";
+    return '<span class="latency-val ' + cls + '">' + ms + '<span class="latency-unit">ms</span></span>';
+  }
+
+  function formatTokens(t) {
+    if (!t) return '<span class="dim">—</span>';
+    return '<span class="mono">' + t.toLocaleString() + '</span>';
+  }
+
+  function formatPath(r) {
+    var p = r.path || "";
+    var title = p + (r.note ? " — " + r.note : "");
+    var mock = r.mock ? ' <span class="mock-badge">mock</span>' : '';
+    return '<div class="log-path-cell" title="' + title.replace(/"/g, '&quot;') + '"><span class="log-path-text">' + p + '</span>' + mock + '</div>';
+  }
+
+  function updateKpis() {
+    var all = OD.log.all();
+    var total = all.length;
+    var errs = all.filter(function (r) { return r.err != null || (r.status && r.status >= 400); }).length;
+    var totalMs = all.reduce(function (sum, r) { return sum + (r.ms || 0); }, 0);
+    var avgMs = total ? Math.round(totalMs / total) : 0;
+    var tokens = all.reduce(function (sum, r) { return sum + (r.tokens || 0); }, 0);
+
+    document.getElementById("k-log-total").textContent = total.toLocaleString();
+    document.getElementById("k-log-errors").textContent = errs.toLocaleString();
+    document.getElementById("k-log-errors-sub").textContent = total ? Math.round((errs / total) * 100) + "% errors" : "0% errors";
+    document.getElementById("k-log-avg-ms").textContent = avgMs + " ms";
+    document.getElementById("k-log-tokens").textContent = tokens.toLocaleString();
+  }
+
+  function render() {
+    updateKpis();
+    var q = document.getElementById("lg-filter").value.toLowerCase();
+    var cf = document.getElementById("lg-class").value;
+    var rows = OD.log.all().filter(function (r) {
+      if (cf && cls(r) !== cf) return false;
+      if (q && !((r.path || "") + " " + (r.note || "")).toLowerCase().includes(q)) return false;
+      return true;
+    });
+    rows.sort(function (a, b) { var x = a[sortKey] ?? 0, y = b[sortKey] ?? 0; return x > y ? sortDir : x < y ? -sortDir : 0; });
+
+    // Update sort button indicators
+    document.querySelectorAll("[data-sort]").forEach(function (btn) {
+      var k = btn.dataset.sort;
+      var isActive = (sortKey === k);
+      btn.classList.toggle("active", isActive);
+      var icon = btn.querySelector(".sort-indicator");
+      if (icon) {
+        if (isActive) {
+          icon.textContent = sortDir === 1 ? "▲" : "▼";
+        } else {
+          icon.textContent = "↕";
+        }
+      }
+    });
+
+    document.getElementById("lg-body").innerHTML = rows.length ? rows.map(function (r) {
+      var isSel = (r.id && r.id === selectedReqId);
+      return '<tr class="log-row ' + (isSel ? "selected" : "") + '" data-req-id="' + (r.id || "") + '">' +
+        '<td class="mono tiny">' + new Date(r.ts).toLocaleTimeString() + '</td>' +
+        '<td>' + methodBadge(r.method) + '</td>' +
+        '<td>' + formatPath(r) + '</td>' +
+        '<td class="num">' + status(r) + '</td>' +
+        '<td class="num">' + formatLatency(r.ms) + '</td>' +
+        '<td class="num">' + formatTokens(r.tokens) + '</td>' +
+        '<td>' + label(cls(r)) + '</td>' +
+        '</tr>';
+    }).join("") : '<tr><td colspan="7" class="log-empty-state"><div class="empty-state-wrap"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg><p>No requests match this filter.</p><span class="tiny dim">Ask a question or run a search to populate the log.</span></div></td></tr>';
+
+    document.getElementById("lg-count").textContent = rows.length + " of " + OD.log.all().length + " requests";
+
+    // Row click listeners for inspecting individual requests
+    document.querySelectorAll(".log-row").forEach(function (tr) {
+      tr.addEventListener("click", function () {
+        var id = tr.dataset.reqId;
+        inspectRequest(id);
+      });
+    });
+  }
+
+  function inspectRequest(id) {
+    var all = OD.log.all();
+    var req = all.find(function (r) { return r.id === id; });
+    var ins = document.getElementById("req-inspector");
+    if (!req) {
+      ins.hidden = true;
+      selectedReqId = null;
+      return;
+    }
+    selectedReqId = id;
+    ins.hidden = false;
+    document.getElementById("ins-id").textContent = req.id || "";
+    document.getElementById("ins-timestamp").textContent = new Date(req.ts).toISOString() + " (" + new Date(req.ts).toLocaleString() + ")";
+    document.getElementById("ins-status-badge").innerHTML = status(req) + " " + label(cls(req));
+    document.getElementById("ins-method-path").innerHTML =
+      methodBadge(req.method) +
+      '<span class="mono" style="font-size:13.5px;font-weight:600">' + req.path + '</span>' +
+      (req.ms != null ? '<span class="dim tiny mono">· ' + req.ms + ' ms</span>' : "") +
+      (req.tokens ? '<span class="dim tiny mono">· ' + req.tokens.toLocaleString() + ' tokens</span>' : "");
+    document.getElementById("ins-json").innerHTML = JSON.stringify(req, null, 2)
+      .replace(/"([^"]+)":/g, '<span class="jk">"$1"</span>:')
+      .replace(/: "([^"]*)"/g, ': <span class="js">"$1"</span>')
+      .replace(/: (\d+)/g, ': <span class="jn">$1</span>')
+      .replace(/: true|: false/g, function (m) { return ': <span class="jb">' + m.slice(2) + '</span>'; });
+
+    // highlight row
+    document.querySelectorAll(".log-row").forEach(function (tr) {
+      tr.classList.toggle("selected", tr.dataset.reqId === id);
+    });
+  }
+
+  document.getElementById("close-ins").addEventListener("click", function () {
+    document.getElementById("req-inspector").hidden = true;
+    selectedReqId = null;
+    document.querySelectorAll(".log-row").forEach(function (tr) { tr.classList.remove("selected"); });
+  });
+
+  document.getElementById("lg-filter").addEventListener("input", render);
+  document.getElementById("lg-class").addEventListener("change", render);
+  document.querySelectorAll("[data-sort]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var k = b.dataset.sort;
+      if (sortKey === k) sortDir *= -1; else { sortKey = k; sortDir = -1; }
+      render();
+    });
+  });
+
+  document.getElementById("lg-clear").addEventListener("click", function () {
+    OD.log.clear();
+    document.getElementById("req-inspector").hidden = true;
+    selectedReqId = null;
+    render();
+    OD.toast("Log cleared", "ok");
+  });
+
+  document.getElementById("lg-json").addEventListener("click", function () {
+    OD.copy(JSON.stringify(OD.log.all(), null, 2), "Log JSON");
+  });
+
+  document.getElementById("lg-csv").addEventListener("click", function () {
+    var rows = OD.log.all();
+    var csv = ["id,ts,method,path,status,ms,tokens,class,mock,note"].concat(rows.map(function (r) {
+      return [
+        r.id || "",
+        new Date(r.ts).toISOString(),
+        r.method,
+        r.path,
+        r.status ?? "",
+        r.ms ?? "",
+        r.tokens ?? 0,
+        cls(r),
+        !!r.mock,
+        JSON.stringify(r.note || "")
+      ].join(",");
+    })).join("\n");
+    OD.copy(csv, "Log CSV");
+  });
+
+  window.addEventListener("od-log", render);
+  render();
+})();
+</script>
+</body>
+</html>

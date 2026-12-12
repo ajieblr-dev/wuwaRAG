@@ -3,6 +3,7 @@ package main
 
 import (
 	"log"
+	"time"
 
 	"github.com/ajieblr-dev/wuwaRAG/internal/config"
 	"github.com/ajieblr-dev/wuwaRAG/internal/db"
@@ -44,6 +45,9 @@ func main() {
 		cfg.GeminiAPIKey,
 		cfg.GroqAPIKey,
 	)
+	llmClient.SetOpenCodeKey(cfg.OpenCodeAPIKey)
+	// Protect OpenCode Go subscription from burst/repeated requests (5s gap, 6 rpm, 40 rph, 5m circuit cooldown)
+	llmClient.EnableOpenCodeProtection(5*time.Second, 6, 40, 5*time.Minute)
 	ragService := rag.NewService(
 		qdrantClient,
 		embedder,
@@ -70,6 +74,7 @@ func main() {
 		cfg.DefaultQuestionLimit,
 		auditDB,
 	)
+	srv.EnableChatCooldown(5 * time.Second)
 
 	addr := ":" + cfg.Port
 	log.Printf("WuwaLore RAG API listening on %s (collection=%s)", addr, cfg.Collection)

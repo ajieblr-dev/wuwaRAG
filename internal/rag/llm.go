@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -30,9 +32,21 @@ type LLMClient struct {
 	liteLLMURL   string
 	liteLLMKey   string
 	modelName    string
+	opencodeKey  string
 	geminiKey    string
 	groqKey      string
 	httpClient   *http.Client
+
+	guardMu             sync.Mutex
+	guardEnabled        bool
+	minInterval         time.Duration
+	maxPerMinute        int
+	maxPerHour          int
+	circuitCooldown     time.Duration
+	lastOpenCodeCall    time.Time
+	openCodeTimestamps  []time.Time
+	openCodeBlockedTo   time.Time
+	consecutiveFailures int
 }
 
 // NewLLMClient creates an LLM client connecting to the LiteLLM proxy.
@@ -50,9 +64,113 @@ func NewLLMClient(liteLLMURL, liteLLMKey, modelName, geminiKey, groqKey string) 
 		geminiKey:    geminiKey,
 		groqKey:      groqKey,
 		httpClient: &http.Client{
-			Timeout: 60 * time.Second,
+			Timeout: 100 * time.Second,
 		},
 	}
+}
+
+// SetOpenCodeKey configures the OpenCode Go API key used for direct fallback.
+func (c *LLMClient) SetOpenCodeKey(key string) {
+	c.opencodeKey = strings.TrimSpace(key)
+}
+
+// EnableOpenCodeProtection turns on sliding-window rate limiting and circuit breaking
+// for OpenCode Go calls to prevent repeated burst traffic.
+func (c *LLMClient) EnableOpenCodeProtection(minInterval time.Duration, maxPerMin, maxPerHour int, circuitCooldown time.Duration) {
+	c.guardMu.Lock()
+	defer c.guardMu.Unlock()
+	c.guardEnabled = true
+	c.minInterval = minInterval
+	c.maxPerMinute = maxPerMin
+	c.maxPerHour = maxPerHour
+	if circuitCooldown <= 0 {
+		circuitCooldown = 5 * time.Minute
+	}
+	c.circuitCooldown = circuitCooldown
+}
+
+func (c *LLMClient) isOpenCodeModel(model string) bool {
+	return model == "wuwa-lore-model" || strings.Contains(strings.ToLower(model), "deepseek")
+}
+
+func (c *LLMClient) allowOpenCodeCall() (bool, string) {
+	c.guardMu.Lock()
+	defer c.guardMu.Unlock()
+
+	if !c.guardEnabled {
+		return true, ""
+	}
+
+	now := time.Now()
+	if now.Before(c.openCodeBlockedTo) {
+		rem := time.Until(c.openCodeBlockedTo).Round(time.Second)
+		return false, fmt.Sprintf("OpenCode circuit breaker active (%s remaining)", rem)
+	}
+
+	if c.minInterval > 0 && !c.lastOpenCodeCall.IsZero() && now.Sub(c.lastOpenCodeCall) < c.minInterval {
+		wait := (c.minInterval - now.Sub(c.lastOpenCodeCall)).Round(time.Millisecond)
+		return false, fmt.Sprintf("OpenCode cooldown active (wait %s)", wait)
+	}
+
+	// Prune timestamps older than 1 hour and count minute/hour windows
+	oneHourAgo := now.Add(-1 * time.Hour)
+	oneMinAgo := now.Add(-1 * time.Minute)
+	kept := c.openCodeTimestamps[:0]
+	minCount := 0
+	for _, ts := range c.openCodeTimestamps {
+		if ts.After(oneHourAgo) {
+			kept = append(kept, ts)
+			if ts.After(oneMinAgo) {
+				minCount++
+			}
+		}
+	}
+	c.openCodeTimestamps = kept
+
+	if c.maxPerMinute > 0 && minCount >= c.maxPerMinute {
+		return false, fmt.Sprintf("OpenCode per-minute limit reached (%d/%d rpm)", minCount, c.maxPerMinute)
+	}
+	if c.maxPerHour > 0 && len(c.openCodeTimestamps) >= c.maxPerHour {
+		return false, fmt.Sprintf("OpenCode hourly budget reached (%d/%d rph)", len(c.openCodeTimestamps), c.maxPerHour)
+	}
+
+	c.lastOpenCodeCall = now
+	c.openCodeTimestamps = append(c.openCodeTimestamps, now)
+	return true, ""
+}
+
+func (c *LLMClient) recordOpenCodeResult(err error) {
+	c.guardMu.Lock()
+	defer c.guardMu.Unlock()
+
+	if !c.guardEnabled {
+		return
+	}
+	if err == nil {
+		c.consecutiveFailures = 0
+		return
+	}
+
+	c.consecutiveFailures++
+	msg := err.Error()
+	// Trip circuit breaker immediately on auth, policy, session, or rate-limit signals, or after 2 consecutive failures
+	if strings.Contains(msg, "status 429") ||
+		strings.Contains(msg, "status 403") ||
+		strings.Contains(msg, "status 401") ||
+		strings.Contains(msg, "status 400") ||
+		strings.Contains(msg, "MissingSessionID") ||
+		c.consecutiveFailures >= 2 {
+		c.openCodeBlockedTo = time.Now().Add(c.circuitCooldown)
+	}
+}
+
+type httpStatusError struct {
+	status int
+	body   string
+}
+
+func (e *httpStatusError) Error() string {
+	return fmt.Sprintf("endpoint returned status %d: %s", e.status, e.body)
 }
 
 // Ping checks if the LiteLLM proxy or gateway endpoint is reachable.
@@ -95,6 +213,28 @@ func (c *LLMClient) GenerateAnswer(ctx context.Context, systemPrompt, userQuery 
 	return c.GenerateConversation(ctx, systemPrompt, nil, userQuery)
 }
 
+// GenerateRewrite calls a fast non-reasoning model alias when available for low-latency query rewriting.
+func (c *LLMClient) GenerateRewrite(ctx context.Context, systemPrompt, userQuery string) (*ChatResponse, error) {
+	messages := make([]ChatMessage, 0, 2)
+	if systemPrompt != "" {
+		messages = append(messages, ChatMessage{Role: "system", Content: systemPrompt})
+	}
+	messages = append(messages, ChatMessage{Role: "user", Content: userQuery})
+
+	rewriteModel := c.modelName
+	if c.geminiKey != "" && c.modelName == "wuwa-lore-model" {
+		rewriteModel = "wuwa-lore-gemini-lite"
+	}
+	resp, err := c.callOpenAICompatibleWithOptions(ctx, c.liteLLMURL+"/v1/chat/completions", c.liteLLMKey, rewriteModel, messages, nil, map[string]interface{}{"max_tokens": 512})
+	if err == nil {
+		return resp, nil
+	}
+	if c.geminiKey != "" {
+		return c.callGeminiDirect(ctx, systemPrompt, nil, userQuery)
+	}
+	return nil, err
+}
+
 // GenerateConversation calls LiteLLM proxy with full multi-turn conversation history.
 func (c *LLMClient) GenerateConversation(ctx context.Context, systemPrompt string, history []ChatMessage, userQuery string) (*ChatResponse, error) {
 	messages := make([]ChatMessage, 0, len(history)+2)
@@ -114,13 +254,63 @@ func (c *LLMClient) GenerateConversation(ctx context.Context, systemPrompt strin
 	}
 	messages = append(messages, ChatMessage{Role: "user", Content: userQuery})
 
-	// 1. Try LiteLLM Proxy
-	resp, err := c.callOpenAICompatible(ctx, c.liteLLMURL+"/v1/chat/completions", c.liteLLMKey, c.modelName, messages)
-	if err == nil {
-		return resp, nil
+	// 1. Try LiteLLM Proxy (guarded if targeting OpenCode Go)
+	var err error
+	var proxyReachable bool
+	if !c.isOpenCodeModel(c.modelName) {
+		var resp *ChatResponse
+		resp, err = c.callOpenAICompatibleWithOptions(ctx, c.liteLLMURL+"/v1/chat/completions", c.liteLLMKey, c.modelName, messages, nil, nil)
+		if err == nil {
+			return resp, nil
+		}
+		var stErr *httpStatusError
+		proxyReachable = errors.As(err, &stErr)
+	} else if allowed, reason := c.allowOpenCodeCall(); allowed {
+		proxyExtra := map[string]interface{}{"reasoning_effort": "low"}
+		var resp *ChatResponse
+		resp, err = c.callOpenAICompatibleWithOptions(ctx, c.liteLLMURL+"/v1/chat/completions", c.liteLLMKey, c.modelName, messages, nil, proxyExtra)
+		c.recordOpenCodeResult(err)
+		if err == nil {
+			return resp, nil
+		}
+		var stErr *httpStatusError
+		proxyReachable = errors.As(err, &stErr)
+	} else {
+		err = fmt.Errorf("%s", reason)
+		// Rate-limited locally; try safe Gemini proxy fallback if configured
+		if c.geminiKey != "" {
+			if resp, errGemProxy := c.callOpenAICompatibleWithOptions(ctx, c.liteLLMURL+"/v1/chat/completions", c.liteLLMKey, "wuwa-lore-gemini-lite", messages, nil, nil); errGemProxy == nil {
+				return resp, nil
+			}
+		}
 	}
 
-	// 2. Direct Fallback to Groq if key is present
+	// Do not cascade to direct fallbacks if the caller's context was already canceled or timed out
+	if ctx.Err() != nil {
+		return nil, err
+	}
+
+	// 2. Direct Fallback to OpenCode Go ONLY when LiteLLM itself was unreachable (never re-hit OpenCode after an upstream HTTP error)
+	if c.opencodeKey != "" && !proxyReachable {
+		if allowed, _ := c.allowOpenCodeCall(); allowed {
+			resp, errOpenCode := c.callOpenAICompatibleWithOptions(
+				ctx,
+				"https://opencode.ai/zen/go/v1/chat/completions",
+				c.opencodeKey,
+				"deepseek-v4.1-flash",
+				messages,
+				map[string]string{"x-opencode-session": "wuwa-rag-direct"},
+				map[string]interface{}{"reasoning_effort": "low", "max_tokens": 12288},
+			)
+			c.recordOpenCodeResult(errOpenCode)
+			if errOpenCode == nil {
+				resp.Model = "opencode/" + resp.Model + " (direct fallback)"
+				return resp, nil
+			}
+		}
+	}
+
+	// 3. Direct Fallback to Groq if key is present
 	if c.groqKey != "" {
 		resp, errGroq := c.callOpenAICompatible(ctx, "https://api.groq.com/openai/v1/chat/completions", c.groqKey, "llama-3.3-70b-versatile", messages)
 		if errGroq == nil {
@@ -129,7 +319,7 @@ func (c *LLMClient) GenerateConversation(ctx context.Context, systemPrompt strin
 		}
 	}
 
-	// 3. Direct Fallback to Gemini if key is present
+	// 4. Direct Fallback to Gemini if key is present
 	if c.geminiKey != "" {
 		resp, errGemini := c.callGeminiDirect(ctx, systemPrompt, history, userQuery)
 		if errGemini == nil {
@@ -137,16 +327,23 @@ func (c *LLMClient) GenerateConversation(ctx context.Context, systemPrompt strin
 		}
 	}
 
-	// 4. Return LiteLLM error or informative error
+	// 5. Return LiteLLM error or informative error
 	return nil, fmt.Errorf("all LLM providers failed: LiteLLM proxy error: %w", err)
 }
 
 func (c *LLMClient) callOpenAICompatible(ctx context.Context, endpoint, apiKey, model string, messages []ChatMessage) (*ChatResponse, error) {
+	return c.callOpenAICompatibleWithOptions(ctx, endpoint, apiKey, model, messages, nil, nil)
+}
+
+func (c *LLMClient) callOpenAICompatibleWithOptions(ctx context.Context, endpoint, apiKey, model string, messages []ChatMessage, extraHeaders map[string]string, extraBody map[string]interface{}) (*ChatResponse, error) {
 	reqBody := map[string]interface{}{
 		"model":       model,
 		"messages":    messages,
 		"temperature": 0.2,
-		"max_tokens":  4096,
+		"max_tokens":  6144,
+	}
+	for k, v := range extraBody {
+		reqBody[k] = v
 	}
 
 	bodyBytes, err := json.Marshal(reqBody)
@@ -163,6 +360,11 @@ func (c *LLMClient) callOpenAICompatible(ctx context.Context, endpoint, apiKey, 
 	if apiKey != "" {
 		req.Header.Set("Authorization", "Bearer "+apiKey)
 	}
+	for k, v := range extraHeaders {
+		if k != "" && v != "" {
+			req.Header.Set(k, v)
+		}
+	}
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
@@ -172,7 +374,7 @@ func (c *LLMClient) callOpenAICompatible(ctx context.Context, endpoint, apiKey, 
 
 	if resp.StatusCode != http.StatusOK {
 		respBytes, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("endpoint %s returned status %d: %s", endpoint, resp.StatusCode, string(respBytes))
+		return nil, &httpStatusError{status: resp.StatusCode, body: string(respBytes)}
 	}
 
 	var chatCompletion struct {

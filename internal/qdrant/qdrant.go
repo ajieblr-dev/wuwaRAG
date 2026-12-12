@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"sort"
 	"strings"
 	"time"
 )
@@ -306,12 +305,7 @@ func (c *Client) ScrollByText(ctx context.Context, collectionName string, keywor
 		return nil, nil
 	}
 
-	// Sort keywords by length descending to prioritize specific entities/phrases over generic short words
-	sort.Slice(validKeywords, func(i, j int) bool {
-		return len(validKeywords[i]) > len(validKeywords[j])
-	})
-
-	// Cap at top 12 distinct keywords to ensure specific single entities aren't truncated by phrases
+	// Preserve caller priority order (raw user entities first) and cap at 12 distinct keywords
 	if len(validKeywords) > 12 {
 		validKeywords = validKeywords[:12]
 	}
@@ -321,11 +315,15 @@ func (c *Client) ScrollByText(ctx context.Context, collectionName string, keywor
 	var mergedPoints []ScoredPoint
 
 	for _, kw := range validKeywords {
-		shouldConditions := []map[string]interface{}{
-			{"key": "title", "match": map[string]interface{}{"text": kw}},
-			{"key": "speakers", "match": map[string]interface{}{"text": kw}},
-			{"key": "subsection", "match": map[string]interface{}{"text": kw}},
-			{"key": "content", "match": map[string]interface{}{"text": kw}},
+		variants := keywordCaseVariants(kw)
+		var shouldConditions []map[string]interface{}
+		for _, v := range variants {
+			shouldConditions = append(shouldConditions,
+				map[string]interface{}{"key": "title", "match": map[string]interface{}{"text": v}},
+				map[string]interface{}{"key": "speakers", "match": map[string]interface{}{"text": v}},
+				map[string]interface{}{"key": "subsection", "match": map[string]interface{}{"text": v}},
+				map[string]interface{}{"key": "content", "match": map[string]interface{}{"text": v}},
+			)
 		}
 
 		scrollPayload := map[string]interface{}{
@@ -380,5 +378,21 @@ func (c *Client) ScrollByText(ctx context.Context, collectionName string, keywor
 	}
 
 	return mergedPoints, nil
+}
+
+// keywordCaseVariants returns unique casing variants (original and Title Case)
+// so unindexed Qdrant text matching catches capitalized entities from lowercase user input.
+func keywordCaseVariants(kw string) []string {
+	words := strings.Fields(kw)
+	for i, w := range words {
+		if len(w) > 0 {
+			words[i] = strings.ToUpper(w[:1]) + strings.ToLower(w[1:])
+		}
+	}
+	titled := strings.Join(words, " ")
+	if titled == "" || titled == kw {
+		return []string{kw}
+	}
+	return []string{kw, titled}
 }
 

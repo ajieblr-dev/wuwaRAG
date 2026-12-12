@@ -117,8 +117,8 @@ func doJSON(t *testing.T, srv *Server, method, path string, body interface{}) (i
 	return w.Code, decoded
 }
 
-// TestChatContractMatchesWebExpectations asserts the shape web/app.js OD.api.chat
-// and web/ask.html renderAnswer() actually read:
+// TestChatContractMatchesWebExpectations asserts the shape web_redesign/admin-app.js OD.api.chat
+// and web_redesign/ask.html renderers actually read:
 //
 //	request  POST /api/v1/chat  {question}
 //	response {question, answer, sources[], model, latency_ms, total_tokens}
@@ -146,7 +146,7 @@ func TestChatContractMatchesWebExpectations(t *testing.T) {
 	}
 	for _, key := range []string{"question", "answer", "sources", "model", "latency_ms"} {
 		if _, ok := resp[key]; !ok {
-			t.Errorf("chat response missing key %q (web/app.js OD.api.chat + ask.html renderAnswer read it): %v", key, resp)
+			t.Errorf("chat response missing key %q (web_redesign/admin-app.js OD.api.chat + ask.html read it): %v", key, resp)
 		}
 	}
 	if ans, _ := resp["answer"].(string); ans == "" {
@@ -188,8 +188,8 @@ func TestChatContractMatchesWebExpectations(t *testing.T) {
 	}
 }
 
-// TestSearchContractMatchesWebExpectations asserts the shape web/app.js
-// OD.api.search and web/search.html render() actually read:
+// TestSearchContractMatchesWebExpectations asserts the shape web_redesign/admin-app.js
+// OD.api.search and web_redesign/search.html renderers actually read:
 //
 //	request  POST /api/v1/search  {query, limit}
 //	response {results[]} (+ query echo)

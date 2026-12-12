@@ -21,6 +21,10 @@ type CandidateDoc struct {
 
 // ScorePointLexical calculates a lexical/keyword score for a point based on query terms.
 func ScorePointLexical(p qdrant.ScoredPoint, keywords []string) float64 {
+	return scorePointLexicalWithIDF(p, keywords, nil)
+}
+
+func scorePointLexicalWithIDF(p qdrant.ScoredPoint, keywords []string, idfWeights map[string]float64) float64 {
 	if len(keywords) == 0 {
 		return 0.0
 	}
@@ -54,26 +58,35 @@ func ScorePointLexical(p qdrant.ScoredPoint, keywords []string) float64 {
 			continue
 		}
 
+		idf := 1.0
+		if idfWeights != nil {
+			if w, ok := idfWeights[kwLower]; ok && w > 0 {
+				idf = w
+			}
+		}
+
+		var kwScore float64
 		matched := false
 		if strings.Contains(titleLower, kwLower) {
-			score += 2.0
+			kwScore += 2.0
 			matched = true
 		}
 		if strings.Contains(speakersLower, kwLower) {
-			score += 3.0
+			kwScore += 3.0
 			matched = true
 		}
 		if strings.Contains(subsectionLower, kwLower) {
-			score += 2.0
+			kwScore += 2.0
 			matched = true
 		}
 		if count := strings.Count(contentLower, kwLower); count > 0 {
 			// Sub-linear term frequency saturation with strong base for content matches
-			score += 3.0 + 2.0*math.Log1p(float64(count))
+			kwScore += 3.0 + 2.0*math.Log1p(float64(count))
 			matched = true
 		}
 
 		if matched {
+			score += kwScore * idf
 			matchedKeywords++
 		}
 	}
@@ -159,14 +172,36 @@ func ReciprocalRankFusion(
 		}
 	}
 
-	// 2. Score and sort Lexical Search results
+	// 2. Compute IDF weights across lexical candidates so rare entity terms (e.g. "Abraxas") outrank common terms
+	idfWeights := make(map[string]float64)
+	totalLex := len(lexicalPoints)
+	if totalLex > 0 && len(keywords) > 0 {
+		for _, kw := range keywords {
+			kwLower := strings.ToLower(strings.TrimSpace(kw))
+			if kwLower == "" {
+				continue
+			}
+			df := 0
+			for _, lp := range lexicalPoints {
+				title, _ := lp.Payload["title"].(string)
+				sub, _ := lp.Payload["subsection"].(string)
+				content, _ := lp.Payload["content"].(string)
+				if strings.Contains(strings.ToLower(title+" "+sub+" "+content), kwLower) {
+					df++
+				}
+			}
+			idfWeights[kwLower] = 1.0 + math.Log(float64(totalLex+1)/float64(df+1))
+		}
+	}
+
+	// Score and sort Lexical Search results
 	type scoredLex struct {
 		point qdrant.ScoredPoint
 		score float64
 	}
 	var lexList []scoredLex
 	for _, lp := range lexicalPoints {
-		score := ScorePointLexical(lp, keywords)
+		score := scorePointLexicalWithIDF(lp, keywords, idfWeights)
 		lexList = append(lexList, scoredLex{point: lp, score: score})
 	}
 	sort.Slice(lexList, func(i, j int) bool {
@@ -206,8 +241,8 @@ func ReciprocalRankFusion(
 		}
 		doc.RRFScore = rrf
 
-		// Composite ranking: RRF (primary) + Vector cosine weight + Lexical keyword bonus
-		doc.FinalScore = rrf*10.0 + (doc.VectorScore * 0.25) + math.Min(doc.LexicalScore*0.08, 0.40)
+		// Composite ranking: RRF (primary) + Vector cosine weight + IDF-weighted Lexical keyword bonus
+		doc.FinalScore = rrf*10.0 + (doc.VectorScore * 0.25) + math.Min(doc.LexicalScore*0.08, 2.50)
 		docList = append(docList, doc)
 	}
 

@@ -188,7 +188,12 @@ var stopWords = map[string]bool{
 	"happened": true, "happens": true, "play": true, "played": true, "role": true,
 	"there": true, "their": true, "siapa": true, "apa": true, "dimana": true,
 	"kapan": true, "kenapa": true, "mengapa": true, "bagaimana": true, "tentang": true,
-	"adalah": true, "itu": true, "ini": true, "yang": true,
+	"adalah": true, "itu": true, "ini": true, "yang": true, "dan": true, "atau": true,
+	"serta": true, "dengan": true, "para": true, "dari": true, "untuk": true, "pada": true,
+	"dalam": true, "oleh": true, "sebagai": true, "lakukan": true, "buat": true, "coba": true,
+	"tolong": true, "jelaskan": true, "ceritakan": true, "sebutkan": true, "hubungan": true,
+	"hubungannya": true, "kaitan": true, "kaitannya": true, "terhadap": true, "mengenai": true,
+	"antara": true, "masa": true, "lalu": true, "bisa": true, "jika": true,
 }
 
 func generateDeterministicVector(text string, dim int) []float32 {

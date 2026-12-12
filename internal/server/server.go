@@ -64,6 +64,10 @@ type Server struct {
 	auditDB              *db.AuditDB
 	jwtSecret            string
 	defaultQuestionLimit int
+
+	chatMu         sync.Mutex
+	chatCooldown   time.Duration
+	lastChatByUser map[string]time.Time
 }
 
 // IngestionService encapsulates the ingestion workflow.
@@ -117,10 +121,18 @@ func NewServer(
 		auditDB:              adb,
 		jwtSecret:            jwtSecret,
 		defaultQuestionLimit: defaultQuestionLimit,
+		lastChatByUser:       make(map[string]time.Time),
 	}
 
 	s.registerRoutes()
 	return s
+}
+
+// EnableChatCooldown enforces a minimum delay between chat requests from the same user/IP.
+func (s *Server) EnableChatCooldown(cooldown time.Duration) {
+	s.chatMu.Lock()
+	defer s.chatMu.Unlock()
+	s.chatCooldown = cooldown
 }
 
 func corsMiddleware() gin.HandlerFunc {
@@ -137,23 +149,6 @@ func corsMiddleware() gin.HandlerFunc {
 
 		c.Next()
 	}
-}
-
-func findWebDir() string {
-	candidates := []string{
-		"./web",
-		"../web",
-		"../../web",
-		"/app/web",
-	}
-	for _, dir := range candidates {
-		if info, err := os.Stat(dir); err == nil && info.IsDir() {
-			if _, err := os.Stat(filepath.Join(dir, "index.html")); err == nil {
-				return dir
-			}
-		}
-	}
-	return ""
 }
 
 func findWebRedesignDir() string {
@@ -221,51 +216,43 @@ func (s *Server) registerRoutes() {
 		}
 	}
 
-	// Discover directories
+	// Discover unified frontend directory (web_redesign)
 	redesignDir := findWebRedesignDir()
-	webDir := findWebDir()
 
-	// 1. Serve Admin Console and Classic Prototypes from webDir
-	if webDir != "" {
-		s.router.Static("/web", webDir)
-		s.router.Static("/classic", webDir)
-		s.router.Static("/fonts", filepath.Join(webDir, "fonts"))
-		s.router.StaticFile("/admin.html", filepath.Join(webDir, "admin.html"))
-		s.router.StaticFile("/admin-overview.html", filepath.Join(webDir, "admin-overview.html"))
-		s.router.StaticFile("/admin-ingest.html", filepath.Join(webDir, "admin-ingest.html"))
-		s.router.StaticFile("/admin-corpus.html", filepath.Join(webDir, "admin-corpus.html"))
-		s.router.StaticFile("/admin-gateway.html", filepath.Join(webDir, "admin-gateway.html"))
-		s.router.StaticFile("/admin-logs.html", filepath.Join(webDir, "admin-logs.html"))
-		s.router.StaticFile("/admin-history.html", filepath.Join(webDir, "admin-history.html"))
-		s.router.StaticFile("/admin-settings.html", filepath.Join(webDir, "admin-settings.html"))
-		s.router.StaticFile("/design-system.html", filepath.Join(webDir, "design-system.html"))
-		s.router.StaticFile("/console.html", filepath.Join(webDir, "admin-overview.html"))
+	// 1. Serve User Routes, Admin Console, Design System, and Assets from web_redesign
+	if redesignDir != "" {
+		s.router.Static("/fonts", filepath.Join(redesignDir, "fonts"))
+
+		// User-facing pages & assets
+		s.router.StaticFile("/", filepath.Join(redesignDir, "index.html"))
+		s.router.StaticFile("/index.html", filepath.Join(redesignDir, "index.html"))
+		s.router.StaticFile("/ask.html", filepath.Join(redesignDir, "ask.html"))
+		s.router.StaticFile("/search.html", filepath.Join(redesignDir, "search.html"))
+		s.router.StaticFile("/about.html", filepath.Join(redesignDir, "about.html"))
+		s.router.StaticFile("/styles.css", filepath.Join(redesignDir, "styles.css"))
+		s.router.StaticFile("/app.js", filepath.Join(redesignDir, "app.js"))
+
+		// Admin console pages & assets
+		s.router.StaticFile("/admin-styles.css", filepath.Join(redesignDir, "admin-styles.css"))
+		s.router.StaticFile("/admin-app.js", filepath.Join(redesignDir, "admin-app.js"))
+		s.router.StaticFile("/admin.html", filepath.Join(redesignDir, "admin.html"))
+		s.router.StaticFile("/admin-overview.html", filepath.Join(redesignDir, "admin-overview.html"))
+		s.router.StaticFile("/admin-ingest.html", filepath.Join(redesignDir, "admin-ingest.html"))
+		s.router.StaticFile("/admin-corpus.html", filepath.Join(redesignDir, "admin-corpus.html"))
+		s.router.StaticFile("/admin-gateway.html", filepath.Join(redesignDir, "admin-gateway.html"))
+		s.router.StaticFile("/admin-logs.html", filepath.Join(redesignDir, "admin-logs.html"))
+		s.router.StaticFile("/admin-history.html", filepath.Join(redesignDir, "admin-history.html"))
+		s.router.StaticFile("/admin-settings.html", filepath.Join(redesignDir, "admin-settings.html"))
+		s.router.StaticFile("/design-system.html", filepath.Join(redesignDir, "design-system.html"))
+		s.router.StaticFile("/console.html", filepath.Join(redesignDir, "admin-overview.html"))
 
 		consoleHandler := func(c *gin.Context) {
-			c.File(filepath.Join(webDir, "admin-overview.html"))
+			c.File(filepath.Join(redesignDir, "admin-overview.html"))
 		}
 		s.router.GET("/console", consoleHandler)
 		s.router.GET("/admin", consoleHandler)
-	}
 
-	// 2. Serve Primary User Routes: prefer redesignDir if available, else webDir
-	primaryDir := redesignDir
-	if primaryDir == "" {
-		primaryDir = webDir
-	}
-
-	if primaryDir != "" {
-		s.router.StaticFile("/", filepath.Join(primaryDir, "index.html"))
-		s.router.StaticFile("/index.html", filepath.Join(primaryDir, "index.html"))
-		s.router.StaticFile("/ask.html", filepath.Join(primaryDir, "ask.html"))
-		s.router.StaticFile("/search.html", filepath.Join(primaryDir, "search.html"))
-		s.router.StaticFile("/about.html", filepath.Join(primaryDir, "about.html"))
-		s.router.StaticFile("/styles.css", filepath.Join(primaryDir, "styles.css"))
-		s.router.StaticFile("/app.js", filepath.Join(primaryDir, "app.js"))
-	}
-
-	// 3. Keep explicit /redesign routes
-	if redesignDir != "" {
+		// Explicit /redesign and /web_redesign routes
 		s.router.Static("/redesign", redesignDir)
 		s.router.Static("/web_redesign", redesignDir)
 		s.router.GET("/redesign", func(c *gin.Context) {
@@ -273,41 +260,27 @@ func (s *Server) registerRoutes() {
 		})
 	}
 
-	// 4. Fallback route handler
+	// 2. Fallback route handler
 	s.router.NoRoute(func(c *gin.Context) {
 		cleanPath := strings.Trim(c.Request.URL.Path, "/")
-		if (cleanPath == "console" || cleanPath == "admin" || cleanPath == "console.html") && webDir != "" {
-			c.File(filepath.Join(webDir, "admin-overview.html"))
+		if (cleanPath == "console" || cleanPath == "admin" || cleanPath == "console.html") && redesignDir != "" {
+			c.File(filepath.Join(redesignDir, "admin-overview.html"))
 			return
 		}
-		if (cleanPath == "admin/history" || cleanPath == "admin-history.html") && webDir != "" {
-			c.File(filepath.Join(webDir, "admin-history.html"))
+		if (cleanPath == "admin/history" || cleanPath == "admin-history.html") && redesignDir != "" {
+			c.File(filepath.Join(redesignDir, "admin-history.html"))
 			return
 		}
 
 		reqPath := strings.TrimPrefix(c.Request.URL.Path, "/")
-		if primaryDir != "" {
-			pPath := filepath.Join(primaryDir, reqPath)
+		if redesignDir != "" {
+			pPath := filepath.Join(redesignDir, reqPath)
 			if info, err := os.Stat(pPath); err == nil {
 				if !info.IsDir() {
 					c.File(pPath)
 					return
 				}
 				idx := filepath.Join(pPath, "index.html")
-				if _, err := os.Stat(idx); err == nil {
-					c.File(idx)
-					return
-				}
-			}
-		}
-		if webDir != "" && webDir != primaryDir {
-			wPath := filepath.Join(webDir, reqPath)
-			if info, err := os.Stat(wPath); err == nil {
-				if !info.IsDir() {
-					c.File(wPath)
-					return
-				}
-				idx := filepath.Join(wPath, "index.html")
 				if _, err := os.Stat(idx); err == nil {
 					c.File(idx)
 					return
@@ -821,6 +794,30 @@ func (s *Server) handleChat(c *gin.Context) {
 			username = u.Username
 		}
 	}
+
+	// 0. Per-user cooldown guard against accidental double-submits or rapid burst traffic
+	if s.chatCooldown > 0 {
+		rateKey := userID
+		if rateKey == "" {
+			rateKey = c.ClientIP()
+		}
+		s.chatMu.Lock()
+		lastAt, seen := s.lastChatByUser[rateKey]
+		now := time.Now()
+		if seen && now.Sub(lastAt) < s.chatCooldown {
+			waitSec := int((s.chatCooldown - now.Sub(lastAt)).Seconds()) + 1
+			s.chatMu.Unlock()
+			c.Header("Retry-After", fmt.Sprintf("%d", waitSec))
+			c.JSON(http.StatusTooManyRequests, gin.H{
+				"error":   "rate_limited",
+				"message": fmt.Sprintf("Mohon tunggu %d detik sebelum mengirim pertanyaan berikutnya untuk menjaga kestabilan gateway.", waitSec),
+			})
+			return
+		}
+		s.lastChatByUser[rateKey] = now
+		s.chatMu.Unlock()
+	}
+
 	var remaining, limit int
 
 	// 1. Quota enforcement via database

@@ -1,26 +1,23 @@
 model_list:
-  # Primary Model: Google Gemini 3.5 Flash Lite (Fast reasoning, highly available)
+  # Primary Model: OpenCode Go - DeepSeek V4.1 Flash 1017
   - model_name: wuwa-lore-model
+    litellm_params:
+      model: openai/deepseek-v4.1-flash
+      api_base: https://opencode.ai/zen/go/v1
+      api_key: os.environ/OPENCODE_API_KEY
+      reasoning_effort: low
+      extra_headers:
+        x-opencode-session: wuwa-rag-session
+      rpm: 6
+
+  # Fast Query Rewriter & Reliable Fallback: Google Gemini 3.5 Flash Lite
+  - model_name: wuwa-lore-gemini-lite
     litellm_params:
       model: gemini/gemini-3.5-flash-lite
       api_key: os.environ/GEMINI_API_KEY
       rpm: 60
 
-  # Secondary Gemini model fallback: Gemini 3.6 Flash
-  - model_name: wuwa-lore-gemini-pro
-    litellm_params:
-      model: gemini/gemini-3.6-flash
-      api_key: os.environ/GEMINI_API_KEY
-      rpm: 60
-
-  # Tertiary Gemini fallback: Gemini Flash Lite Latest
-  - model_name: wuwa-lore-gemini-lite
-    litellm_params:
-      model: gemini/gemini-flash-lite-latest
-      api_key: os.environ/GEMINI_API_KEY
-      rpm: 60
-
-  # Fallback Model: Groq Llama 3.3 70B Versatile
+  # Optional Groq Mapping
   - model_name: wuwa-lore-fallback
     litellm_params:
       model: groq/llama-3.3-70b-versatile
@@ -28,6 +25,15 @@ model_list:
       rpm: 30
 
   # Direct alias mappings for individual testing
+  - model_name: deepseek-flash
+    litellm_params:
+      model: openai/deepseek-v4.1-flash
+      api_base: https://opencode.ai/zen/go/v1
+      api_key: os.environ/OPENCODE_API_KEY
+      reasoning_effort: low
+      extra_headers:
+        x-opencode-session: wuwa-rag-session
+
   - model_name: gemini-flash
     litellm_params:
       model: gemini/gemini-3.5-flash-lite
@@ -38,16 +44,15 @@ model_list:
       model: groq/llama-3.3-70b-versatile
       api_key: os.environ/GROQ_API_KEY
 
+litellm_settings:
+  drop_params: true
+
 router_settings:
-  # Automatic failover when primary encounters rate limits, timeouts, or quota errors
+  # Automatic failover when primary encounters rate limits, timeouts, or errors
   fallbacks:
-    - wuwa-lore-model: ["wuwa-lore-gemini-pro", "wuwa-lore-gemini-lite"]
-  num_retries: 2
-  timeout: 25
-  retry_policy:
-    RateLimitError: 2
-    APIConnectionError: 2
-    Timeout: 2
+    - wuwa-lore-model: ["wuwa-lore-gemini-lite"]
+  num_retries: 0
+  timeout: 85
 
 general_settings:
   master_key: os.environ/LITELLM_MASTER_KEY

@@ -180,6 +180,20 @@ func (d *DB) ResetUserQuestionCount(ctx context.Context, userID string, newCount
 	return nil
 }
 
+// UpdateUserPassword replaces a user's bcrypt password hash.
+func (d *DB) UpdateUserPassword(ctx context.Context, userID, newPasswordHash string) error {
+	now := time.Now().UTC()
+	res, err := d.db.ExecContext(ctx, `UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?`, newPasswordHash, now, userID)
+	if err != nil {
+		return fmt.Errorf("failed to update user password: %w", err)
+	}
+	affected, err := res.RowsAffected()
+	if err == nil && affected == 0 {
+		return ErrUserNotFound
+	}
+	return nil
+}
+
 // ListUsers returns a list of all registered users (for admin management).
 func (d *DB) ListUsers(ctx context.Context) ([]User, error) {
 	query := `

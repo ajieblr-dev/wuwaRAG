@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/ajieblr-dev/wuwaRAG/internal/auth"
 	"github.com/ajieblr-dev/wuwaRAG/internal/db"
@@ -138,7 +139,15 @@ func TestStaticWebRoutes(t *testing.T) {
 
 	srv := NewServer(ragService, qClient, embedder, fetchClient, "wuwa_lore", "Simulacrum_of_the_Heart", nil, "test-secret", 5)
 
-	routes := []string{"/", "/index.html", "/ask.html", "/search.html", "/styles.css", "/app.js", "/console", "/admin", "/console.html", "/admin.html"}
+	routes := []string{
+		"/", "/index.html", "/ask.html", "/search.html", "/about.html",
+		"/styles.css", "/app.js",
+		"/admin-styles.css", "/admin-app.js",
+		"/console", "/admin", "/console.html", "/admin.html",
+		"/admin-overview.html", "/admin-ingest.html", "/admin-corpus.html",
+		"/admin-gateway.html", "/admin-logs.html", "/admin-history.html",
+		"/admin-settings.html", "/design-system.html",
+	}
 	for _, route := range routes {
 		req, _ := http.NewRequest(http.MethodGet, route, nil)
 		w := httptest.NewRecorder()
@@ -146,6 +155,14 @@ func TestStaticWebRoutes(t *testing.T) {
 		if w.Code != http.StatusOK && w.Code != http.StatusMovedPermanently {
 			t.Errorf("Expected route %q to return 200 or 301, got %d", route, w.Code)
 		}
+	}
+
+	// Ensure legacy /web routes are no longer served
+	reqLegacy, _ := http.NewRequest(http.MethodGet, "/web/index.html", nil)
+	wLegacy := httptest.NewRecorder()
+	srv.Router().ServeHTTP(wLegacy, reqLegacy)
+	if wLegacy.Code != http.StatusNotFound {
+		t.Errorf("Expected legacy /web/index.html to return 404, got %d", wLegacy.Code)
 	}
 }
 
@@ -700,5 +717,33 @@ func TestAdminUserHistoryEndpoints(t *testing.T) {
 	_ = json.Unmarshal(wStats.Body.Bytes(), &statsResp)
 	if int(statsResp["total_queries"].(float64)) != 1 {
 		t.Errorf("Expected 1 query in stats, got %v", statsResp["total_queries"])
+	}
+}
+
+func TestChatPerUserCooldownGuard(t *testing.T) {
+	srv, database, jwtSecret := setupFullTestServer(t)
+	srv.EnableChatCooldown(10 * time.Second)
+
+	user, _ := database.CreateUser(context.Background(), "spammer", "spam@solaris.org", "pwd", "user", 5)
+	token, _ := auth.GenerateToken(jwtSecret, user.ID, user.Username, user.Role, 0)
+
+	// First request passes cooldown (even if retrieval fails/succeeds with mock Qdrant)
+	req1, _ := http.NewRequest(http.MethodPost, "/api/v1/chat", bytes.NewReader([]byte(`{"question":"Who is Rover?"}`)))
+	req1.Header.Set("Content-Type", "application/json")
+	req1.Header.Set("Authorization", "Bearer "+token)
+	w1 := httptest.NewRecorder()
+	srv.Router().ServeHTTP(w1, req1)
+	if w1.Code == http.StatusTooManyRequests {
+		t.Fatalf("First request should not be rate limited, got 429")
+	}
+
+	// Immediate second request within 10s must be rejected with 429 without touching OpenCode or quota
+	req2, _ := http.NewRequest(http.MethodPost, "/api/v1/chat", bytes.NewReader([]byte(`{"question":"Who is Yangyang?"}`)))
+	req2.Header.Set("Content-Type", "application/json")
+	req2.Header.Set("Authorization", "Bearer "+token)
+	w2 := httptest.NewRecorder()
+	srv.Router().ServeHTTP(w2, req2)
+	if w2.Code != http.StatusTooManyRequests {
+		t.Fatalf("Expected 429 Too Many Requests on immediate repeat chat, got %d: %s", w2.Code, w2.Body.String())
 	}
 }

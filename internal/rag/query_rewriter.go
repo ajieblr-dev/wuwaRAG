@@ -36,6 +36,12 @@ var (
 	reWords     = regexp.MustCompile(`[A-Za-z0-9'’\-]+`)
 )
 
+var researchIntentStopWords = map[string]bool{
+	"riset": true, "teori": true, "analisis": true, "spekulasi": true, "hipotesis": true,
+	"bedah": true, "research": true, "theory": true, "theorize": true, "speculate": true,
+	"speculation": true, "analyze": true, "analysis": true,
+}
+
 // Rewrite expands a user's question with canonical entity names and extracts key search terms.
 func (r *LLMQueryRewriter) Rewrite(ctx context.Context, query string) (string, []string, error) {
 	return r.RewriteWithHistory(ctx, query, nil)
@@ -77,7 +83,39 @@ func (r *LLMQueryRewriter) RewriteWithHistory(ctx context.Context, query string,
 	}
 
 	var systemPrompt, userPrompt string
-	if len(history) > 0 {
+	researchMode := IsResearchQuery(trimmed)
+
+	if researchMode {
+		histSection := ""
+		if len(history) > 0 {
+			var histBuf strings.Builder
+			start := 0
+			if len(history) > 4 {
+				start = len(history) - 4
+			}
+			for _, m := range history[start:] {
+				role := strings.Title(strings.ToLower(m.Role))
+				text := strings.TrimSpace(m.Content)
+				if len(text) > 240 {
+					text = text[:240] + "..."
+				}
+				histBuf.WriteString(fmt.Sprintf("%s: %s\n", role, text))
+			}
+			histSection = "Recent Conversation Context:\n" + histBuf.String() + "\n"
+		}
+
+		systemPrompt = `You are an expert search query optimizer and lore researcher for a Wuthering Waves game lore retrieval engine.
+The user is asking a research or theory question that requires pulling BOTH direct matches and closely related lore context (aliases, linked entities, past Threnodians, Sentinels, and key quests).
+Expand the query with the primary entity/topic AND up to 4 specific canon-related entity names or quest titles (for example: if researching Abraxas, output keywords ["Abraxas", "Abby", "Ovathrax", "Leviathan", "Dawn Breaks on Dark Tides"]; if researching Mengzhou Sentinel, output ["Hsin", "Moon Fox", "Mengzhou", "Xuanfang Hold"]).
+NEVER output generic filler terms like "Wuthering Waves lore", "Frequency", "Resonance", "riset", "teori", or "history". Keep keywords strictly to 3-6 specific proper nouns or lore terms.
+
+Return ONLY a JSON object with this exact schema:
+{
+  "expanded_query": "rich search query combining the core subject, known aliases, and linked lore entities",
+  "keywords": ["SpecificEntity1", "AliasOrEntity2", "LinkedEntity3"]
+}`
+		userPrompt = fmt.Sprintf("%sResearch Request: %s\nJSON:", histSection, trimmed)
+	} else if len(history) > 0 {
 		var histBuf strings.Builder
 		start := 0
 		if len(history) > 4 {
@@ -128,11 +166,14 @@ Examples:
 		userPrompt = fmt.Sprintf("User Question: %s\nJSON:", trimmed)
 	}
 
-	// Short timeout for fast query pre-processing (max 4 seconds)
-	rewriteCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	timeout := 5 * time.Second
+	if researchMode {
+		timeout = 8 * time.Second
+	}
+	rewriteCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	resp, err := r.llm.GenerateAnswer(rewriteCtx, systemPrompt, userPrompt)
+	resp, err := r.llm.GenerateRewrite(rewriteCtx, systemPrompt, userPrompt)
 	if err != nil {
 		// Graceful fallback to heuristic extraction
 		expanded, kw := heuristicWithHistory()
@@ -183,7 +224,7 @@ Examples:
 		if len(subWords) > 1 {
 			for _, sw := range subWords {
 				swLow := strings.ToLower(sw)
-				if len(sw) >= 3 && !seen[swLow] && !stopWords[swLow] {
+				if len(sw) >= 3 && !seen[swLow] && !stopWords[swLow] && !researchIntentStopWords[swLow] {
 					seen[swLow] = true
 					individualTerms = append(individualTerms, sw)
 				}
@@ -208,7 +249,7 @@ func ExtractHeuristicKeywords(text string) []string {
 	// 1. First pass: Collect multi-word capitalized phrases or single capitalized words
 	var capBuffer []string
 	for _, w := range words {
-		if len(w) > 0 && w[0] >= 'A' && w[0] <= 'Z' && !stopWords[strings.ToLower(w)] {
+		if len(w) > 0 && w[0] >= 'A' && w[0] <= 'Z' && !stopWords[strings.ToLower(w)] && !researchIntentStopWords[strings.ToLower(w)] {
 			capBuffer = append(capBuffer, w)
 		} else {
 			if len(capBuffer) > 0 {
@@ -232,7 +273,7 @@ func ExtractHeuristicKeywords(text string) []string {
 	// 2. Second pass: Collect remaining non-stop words if keywords are few
 	for _, w := range words {
 		low := strings.ToLower(w)
-		if len(w) >= 3 && !stopWords[low] && !seen[low] {
+		if len(w) >= 3 && !stopWords[low] && !researchIntentStopWords[low] && !seen[low] {
 			seen[low] = true
 			keywords = append(keywords, w)
 		}

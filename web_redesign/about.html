@@ -300,12 +300,12 @@
           <div class="ra-step-item" role="listitem">
             <span class="ra-step-num">05</span>
             <span class="ra-step-title">LiteLLM gateway</span>
-            <span class="ra-step-sub">Gemini / Groq + history</span>
+            <span class="ra-step-sub">OpenCode Go / Gemini / Groq</span>
           </div>
         </div>
 
         <p class="ra-hero-lead" style="font-size: 14px; margin-top: var(--space-6); max-width: 900px;">
-          The answer step is orchestrated by LiteLLM (<code>wuwa-lore-model</code>), dynamically routing across Gemini 3.5 Flash and Groq Llama 3.3 70B, with intelligent query rewriting that maintains conversation context across follow-up questions.
+          The answer step is orchestrated by LiteLLM (<code>wuwa-lore-model</code>), routing primarily to DeepSeek V4.1 Flash 1017 via OpenCode Go with automatic fallback to Gemini 3.5 Flash Lite and Groq Llama 3.3 70B, plus intelligent query rewriting across follow-up questions.
         </p>
       </section>
 
@@ -389,7 +389,7 @@
           </div>
           <div class="ra-kv-row">
             <div class="ra-kv-key">Gateway routing</div>
-            <div class="ra-kv-val">wuwa-lore-model · Gemini 3.5 Flash primary, Groq Llama 3.3 70B fallback</div>
+            <div class="ra-kv-val">wuwa-lore-model · DeepSeek V4.1 Flash 1017 (OpenCode Go) primary, Gemini / Groq fallback</div>
           </div>
         </div>
       </section>

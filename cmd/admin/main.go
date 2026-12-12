@@ -23,14 +23,16 @@ Usage:
   admin <command> [options]
 
 Commands:
-  create-admin   Create a new administrator account
-  list-users     List all registered users and their quota stats
-  reset-quota    Reset question quota for a specific user
+  create-admin     Create a new administrator account
+  list-users       List all registered users and their quota stats
+  reset-quota      Reset question quota for a specific user
+  reset-password   Reset password for a specific user
 
 Examples:
   go run ./cmd/admin create-admin --username admin --email admin@solaris.org --password mysecret
   go run ./cmd/admin list-users
   go run ./cmd/admin reset-quota --user rover --count 0 --limit 5
+  go run ./cmd/admin reset-password --user admin --password newsecret
 `)
 }
 
@@ -141,6 +143,37 @@ func main() {
 		fmt.Printf("✅ Quota successfully updated for user %q (%s):\n", user.Username, user.ID)
 		fmt.Printf("   Questions Asked: %d\n", *count)
 		fmt.Printf("   Question Limit:  %d\n", *limit)
+
+	case "reset-password":
+		fs := flag.NewFlagSet("reset-password", flag.ExitOnError)
+		identifier := fs.String("user", "", "Username or Email or User ID")
+		password := fs.String("password", "", "New password")
+		_ = fs.Parse(os.Args[2:])
+
+		if *identifier == "" || *password == "" {
+			fmt.Println("Error: --user and --password flags are both required")
+			fs.Usage()
+			os.Exit(1)
+		}
+
+		user, err := database.GetUserByUsernameOrEmail(ctx, *identifier)
+		if err != nil {
+			user, err = database.GetUserByID(ctx, *identifier)
+			if err != nil {
+				log.Fatalf("User not found: %s", *identifier)
+			}
+		}
+
+		hash, err := auth.HashPassword(*password)
+		if err != nil {
+			log.Fatalf("Failed to hash password: %v", err)
+		}
+
+		if err := database.UpdateUserPassword(ctx, user.ID, hash); err != nil {
+			log.Fatalf("Failed to update password: %v", err)
+		}
+
+		fmt.Printf("✅ Password updated successfully for user %q (%s)\n", user.Username, user.ID)
 
 	default:
 		fmt.Printf("Unknown command: %q\n", command)

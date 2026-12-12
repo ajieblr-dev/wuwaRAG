@@ -18,7 +18,7 @@ jobs:
         with:
           node-version: "20"
       - name: Syntax-check frontend entrypoint
-        run: node --check web/app.js
+        run: node --check web_redesign/app.js && node --check web_redesign/admin-app.js
 
   # Gate 2: Go unit tests with coverage threshold
   go-test:

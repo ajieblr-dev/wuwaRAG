@@ -29,6 +29,7 @@ services:
     volumes:
       - ./litellm_config.yaml:/app/config.yaml:ro
     environment:
+      - OPENCODE_API_KEY=${OPENCODE_API_KEY:-}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - GROQ_API_KEY=${GROQ_API_KEY:-}
       - HUGGINGFACE_API_KEY=${HUGGINGFACE_API_KEY:-}
@@ -59,6 +60,7 @@ services:
       - LITELLM_URL=http://litellm:4000
       - LITELLM_KEY=${LITELLM_MASTER_KEY:-sk-wuwa-rag-secret}
       - LITELLM_MODEL=wuwa-lore-model
+      - OPENCODE_API_KEY=${OPENCODE_API_KEY:-}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - GROQ_API_KEY=${GROQ_API_KEY:-}
       - HUGGINGFACE_API_KEY=${HUGGINGFACE_API_KEY:-}
@@ -72,7 +74,6 @@ services:
       - DEFAULT_QUESTION_LIMIT=${DEFAULT_QUESTION_LIMIT:-5}
     volumes:
       - ../data:/app/data
-      - ../web:/app/web:ro
       - ../web_redesign:/app/web_redesign:ro
     depends_on:
       qdrant:

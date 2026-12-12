@@ -714,11 +714,13 @@
       if (speakersEl) speakersEl.textContent = String(speakerSet.size);
 
       if (modelEl) {
-        const raw = meta.model || "gemini-3.5-flash-lite";
-        if (raw.includes("3.5") || raw.includes("lite") || raw.includes("wuwa-lore")) {
+        const raw = meta.model || "deepseek-v4.1-flash";
+        if (raw.includes("deepseek") || raw.includes("wuwa-lore")) {
+          modelEl.textContent = "DeepSeek V4.1 Flash 1017";
+        } else if (raw.includes("3.5") || raw.includes("lite")) {
           modelEl.textContent = "Gemini 3.5 Flash Lite";
         } else {
-          modelEl.textContent = raw.replace("gemini/", "").replace("gemini-", "Gemini ");
+          modelEl.textContent = raw.replace("gemini/", "").replace("opencode/", "").replace("gemini-", "Gemini ");
         }
       }
       if (latencyEl) {
@@ -1117,8 +1119,13 @@
     });
 
     // Submitting a Question
+    let isSubmitting = false;
     async function submitQuestion(questionText) {
       if (!questionText || !questionText.trim()) return;
+      if (isSubmitting) {
+        RA.toast("Sedang memproses pertanyaan sebelumnya, mohon tunggu…", "info");
+        return;
+      }
       const q = questionText.trim();
 
       // Require authentication to ask questions
@@ -1140,6 +1147,7 @@
       }
 
       // Disable inputs while pending
+      isSubmitting = true;
       if (initialAskBtn) initialAskBtn.disabled = true;
       if (dockAskBtn) dockAskBtn.disabled = true;
 
@@ -1356,6 +1364,7 @@
         `;
       } finally {
         clearInterval(progressTimer);
+        isSubmitting = false;
         if (initialAskBtn) initialAskBtn.disabled = false;
         if (dockAskBtn) dockAskBtn.disabled = false;
         scrollChatToBottom();
@@ -1620,11 +1629,11 @@
     const el = document.createElement("div");
     el.className = "ra-assistant-turn";
 
-    let modelName = "gemini-3.5-flash-lite";
+    let modelName = "deepseek-v4.1-flash";
     if (meta && meta.model) {
-      modelName = meta.model.replace("gemini/", "");
+      modelName = meta.model.replace("gemini/", "").replace("opencode/", "");
       if (modelName === "wuwa-lore-model") {
-        modelName = "gemini-3.5-flash-lite";
+        modelName = "deepseek-v4.1-flash";
       }
     }
     const latency = (meta && meta.latencyMs) ? `${meta.latencyMs.toLocaleString()} ms` : "";

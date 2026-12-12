@@ -64,6 +64,15 @@ func TestUserCreationAndLookup(t *testing.T) {
 	if err != nil || byID.Username != "rover" {
 		t.Fatalf("Failed to lookup by ID: %v", err)
 	}
+
+	// 4. Update password hash
+	if err := database.UpdateUserPassword(ctx, user.ID, "new_hashed_pwd"); err != nil {
+		t.Fatalf("UpdateUserPassword failed: %v", err)
+	}
+	updated, err := database.GetUserByID(ctx, user.ID)
+	if err != nil || updated.PasswordHash != "new_hashed_pwd" {
+		t.Fatalf("Expected updated PasswordHash 'new_hashed_pwd', got %q (err=%v)", updated.PasswordHash, err)
+	}
 }
 
 func TestQuestionLimitEnforcement(t *testing.T) {

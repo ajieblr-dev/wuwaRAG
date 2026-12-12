@@ -20,6 +20,7 @@ type Config struct {
 	LiteLLMKey   string
 	LiteLLMModel string
 
+	OpenCodeAPIKey   string
 	GeminiAPIKey     string
 	GroqAPIKey       string
 	HuggingFaceKey   string
@@ -59,6 +60,7 @@ func Load() *Config {
 		LiteLLMKey:       getEnv("LITELLM_KEY", "sk-wuwa-rag-secret"),
 		LiteLLMModel:     getEnv("LITELLM_MODEL", "wuwa-lore-model"),
 
+		OpenCodeAPIKey:   getEnv("OPENCODE_API_KEY", ""),
 		GeminiAPIKey:     getEnv("GEMINI_API_KEY", ""),
 		GroqAPIKey:       getEnv("GROQ_API_KEY", ""),
 		HuggingFaceKey:   getEnv("HUGGINGFACE_API_KEY", ""),
