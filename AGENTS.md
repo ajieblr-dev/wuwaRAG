@@ -61,5 +61,5 @@ This project is indexed by GitNexus as **wuwaRAG** (3182 symbols, 5022 relations
 - **Pre-push verification checklist:**
   1. Run relevant checks after the final edit (`go test -count=1 ./internal/...`, `./scripts/smoke-web.sh` when `web_redesign/` changes, and `node .gitnexus/run.cjs detect-changes --scope all --repo .`).
   2. Inspect `git status` and stage only intended files. Never stage or commit secrets or local-only files (`.env`, `github-credential`, `data/*.db`, `bin/`, `recap/`, `3D_Model/`, `output_sistem.md`, `.gitnexus/`).
-  3. Create a clear commit message and run `git push origin main` (never print or expose credentials/tokens in output).
+  3. Create a clear commit message and run `git push origin main` (if remote auth fails, read `github_token` from `.env` silently via `GIT_ASKPASS` without printing or exposing any credentials/tokens in output).
 - **Failure handling:** Never force-push or push failing tests. If checks fail or `git push` returns an error, stop and report the exact failure.
