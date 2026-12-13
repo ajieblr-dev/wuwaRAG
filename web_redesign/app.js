@@ -607,12 +607,40 @@
     const exchangeContainer = document.getElementById("ra-exchange-container");
     const threadContent = document.querySelector(".ra-thread-content");
 
-    function scrollChatToBottom(smooth = true) {
-      if (threadContent) {
-        threadContent.scrollTo({
-          top: threadContent.scrollHeight,
-          behavior: smooth ? "smooth" : "auto"
-        });
+    function scrollToLastUserTurn(targetEl = null, smooth = true) {
+      if (!exchangeContainer) return;
+      const userTurns = exchangeContainer.querySelectorAll(".ra-user-turn");
+      const el = targetEl || (userTurns.length > 0 ? userTurns[userTurns.length - 1] : null);
+      if (!el) {
+        if (threadContent) {
+          threadContent.scrollTo({ top: 0, behavior: smooth ? "smooth" : "auto" });
+        }
+        return;
+      }
+
+      const behavior = smooth ? "smooth" : "auto";
+      const isScrollableContainer =
+        threadContent && threadContent.scrollHeight > threadContent.clientHeight + 2;
+
+      if (isScrollableContainer) {
+        const containerRect = threadContent.getBoundingClientRect();
+        const elRect = el.getBoundingClientRect();
+        const topOffset = elRect.top - containerRect.top + threadContent.scrollTop;
+        // On the first turn near the top, keep the conversation header visible; otherwise align the last question near top with breathing room.
+        const targetTop = userTurns.length <= 1 && topOffset <= 140
+          ? 0
+          : Math.max(0, topOffset - 24);
+        if (Math.abs(threadContent.scrollTop - targetTop) > 2) {
+          threadContent.scrollTo({
+            top: targetTop,
+            behavior
+          });
+        }
+      } else {
+        const elTop = el.getBoundingClientRect().top;
+        if (elTop < 64 || elTop > window.innerHeight * 0.45) {
+          el.scrollIntoView({ behavior, block: "start" });
+        }
       }
     }
 
@@ -945,8 +973,8 @@
       }
       applySpoilerGuardState();
 
-      // Scroll to bottom of chat
-      scrollChatToBottom();
+      // Anchor view to the latest user question so answers unfold directly below it
+      scrollToLastUserTurn();
     }
 
     async function syncThreadsFromServer() {
@@ -1196,7 +1224,8 @@
       renderHistory();
 
       // Append user turn
-      exchangeContainer.appendChild(createUserTurnElement(userMsg.content, userMsg.timestamp));
+      const userTurnEl = createUserTurnElement(userMsg.content, userMsg.timestamp);
+      exchangeContainer.appendChild(userTurnEl);
 
       // Append temporary loading state with progress ticker
       const loadingEl = document.createElement("div");
@@ -1212,7 +1241,7 @@
         </div>
       `;
       exchangeContainer.appendChild(loadingEl);
-      scrollChatToBottom();
+      scrollToLastUserTurn(userTurnEl);
 
       const startTime = Date.now();
       const progressTimer = setInterval(() => {
@@ -1367,7 +1396,7 @@
         isSubmitting = false;
         if (initialAskBtn) initialAskBtn.disabled = false;
         if (dockAskBtn) dockAskBtn.disabled = false;
-        scrollChatToBottom();
+        scrollToLastUserTurn(userTurnEl);
       }
     }
 
